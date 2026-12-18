@@ -4,7 +4,6 @@ on:
   schedule:
     - cron: "*/10 * * * *"
   workflow_dispatch:
-
 permissions:
   contents: write
 
@@ -17,7 +16,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # ref: main — беремо найсвіжіший стан, а не той коміт, що був у момент запуску.
+      # Інакше запуск, який чекав у черзі, бачить старий state.json.
       - uses: actions/checkout@v4
+        with:
+          ref: main
 
       - uses: actions/setup-python@v5
         with:
@@ -36,7 +39,20 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898729+github-actions[bot]@users.noreply.github.com"
           git add state.json 2>/dev/null || true
-          git diff --cached --quiet || (git commit -m "state update" && git push)
+          if git diff --cached --quiet; then
+            echo "Стан не змінився"
+            exit 0
+          fi
+          git commit -m "state update"
+          # Якщо за цей час у main з'явився новий коміт, push відхиляється.
+          # Тоді підтягуємо його і пробуємо ще раз (наш state.json важливіший).
+          for i in 1 2 3; do
+            if git push; then exit 0; fi
+            echo "Push відхилено, спроба $i: підтягую зміни з main"
+            sleep $((i * 3))
+            git pull --rebase -X theirs origin main
+          done
+          git push
 
   keepalive:
     runs-on: ubuntu-latest
